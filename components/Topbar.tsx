@@ -25,8 +25,9 @@ const NAV_ITEMS = [
   { href: "/dashboard/farms", label: "Farms" },
   { href: "/dashboard/sensors", label: "Sensors" },
   { href: "/dashboard/transport", label: "Transport" },
+  { href: "/dashboard/performance", label: "Performance" },
   { href: "/dashboard/people", label: "People" },
-  { href: "/dashboard/users", label: "Users" },
+  // { href: "/dashboard/users", label: "Users" },
 ];
 
 export default function Topbar({
@@ -79,8 +80,8 @@ export default function Topbar({
                 key={item.href}
                 href={item.href}
                 className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition ${active
-                    ? "bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                   }`}
               >
                 {item.label}

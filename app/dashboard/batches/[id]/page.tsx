@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, AlertTriangle, Radio, Truck } from "lucide-react";
+import { ArrowLeft, AlertTriangle, Activity, Radio, Truck } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import StageBadge from "@/components/StageBadge";
 import SensorTrendChart from "./SensorTrendChart";
@@ -9,6 +9,30 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
+
+type PerfRow = {
+  transport_id: string;
+  total_requests: number;
+  success_pct: number | null;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  offline_records: number;
+  p50_sync_s: number | null;
+  p95_sync_s: number | null;
+  degraded_pct: number | null;
+};
+
+function fmtMs(ms: number | null) {
+  if (ms === null) return "—";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+}
+
+function fmtDuration(seconds: number | null) {
+  if (seconds === null) return "—";
+  if (seconds < 60) return `${seconds.toFixed(0)}s`;
+  if (seconds < 3600) return `${(seconds / 60).toFixed(1)}m`;
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
 
 export default async function BatchDetailPage({ params }: { params: { id: string } }) {
   const supabase = createClient();
@@ -45,6 +69,14 @@ export default async function BatchDetailPage({ params }: { params: { id: string
       ? await supabase.from("profiles").select("id, name").in("id", transporterIds)
       : { data: [] as { id: string; name: string }[] };
   const transporterName = new Map((transporters ?? []).map((t) => [t.id, t.name]));
+
+  // App performance logged by the mobile app, one summary row per transport leg.
+  const transportIdList = (transportRecords ?? []).map((t) => t.id);
+  const { data: perfData } =
+    transportIdList.length > 0
+      ? await supabase.from("perf_by_transport").select("*").in("transport_id", transportIdList)
+      : { data: [] as PerfRow[] };
+  const perfByTransport = new Map(((perfData ?? []) as PerfRow[]).map((p) => [p.transport_id, p]));
 
   const latestReading = readings?.[0];
 
@@ -130,7 +162,7 @@ export default async function BatchDetailPage({ params }: { params: { id: string
             <Truck size={16} className="text-primary-dark" />
             Transport
           </CardTitle>
-          <CardDescription>Delivery legs recorded for this batch</CardDescription>
+          <CardDescription>Delivery legs recorded for this batch, with how the app performed on each</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {(transportRecords ?? []).map((tr) => {
@@ -151,6 +183,7 @@ export default async function BatchDetailPage({ params }: { params: { id: string
                   {tr.arrived_at && ` · Arrived ${new Date(tr.arrived_at).toLocaleString()}`}
                   {stopoverCount > 0 && ` · ${stopoverCount} stopover${stopoverCount === 1 ? "" : "s"}`}
                 </div>
+                <PerfSummary perf={perfByTransport.get(tr.id)} />
               </div>
             );
           })}
@@ -169,9 +202,8 @@ export default async function BatchDetailPage({ params }: { params: { id: string
           {(alerts ?? []).map((n) => (
             <div key={n.id} className="flex items-start gap-3 rounded-xl px-2 py-2.5">
               <div
-                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                  n.type === "sensor_alert" ? "bg-destructive/15 text-destructive" : "bg-secondary text-secondary-foreground"
-                }`}
+                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${n.type === "sensor_alert" ? "bg-destructive/15 text-destructive" : "bg-secondary text-secondary-foreground"
+                  }`}
               >
                 <AlertTriangle size={14} />
               </div>
@@ -207,6 +239,35 @@ function Metric({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg bg-secondary py-3">
       <div className="font-mono text-lg text-foreground">{value}</div>
       <div className="text-[11px] text-muted-foreground">{label}</div>
+    </div>
+  );
+}
+
+function PerfSummary({ perf }: { perf: PerfRow | undefined }) {
+  if (!perf) {
+    return (
+      <p className="mt-3 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+        No app performance data logged for this leg yet.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-3 border-t border-border/60 pt-3">
+      <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <Activity size={12} />
+        App performance &middot; {perf.total_requests} request{perf.total_requests === 1 ? "" : "s"}
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-5">
+        <Metric label="Success" value={perf.success_pct !== null ? `${perf.success_pct}%` : "—"} />
+        <Metric label="Latency p50" value={fmtMs(perf.p50_ms)} />
+        <Metric label="Latency p95" value={fmtMs(perf.p95_ms)} />
+        <Metric
+          label={`Sync delay p95 (${perf.offline_records} offline)`}
+          value={perf.offline_records > 0 ? fmtDuration(perf.p95_sync_s) : "—"}
+        />
+        <Metric label="Degraded network" value={perf.degraded_pct !== null ? `${perf.degraded_pct}%` : "—"} />
+      </div>
     </div>
   );
 }
